@@ -1217,14 +1217,14 @@ mod tests {
 
         worker.commands.request_observe().unwrap();
         started_rx.recv_timeout(Duration::from_secs(1)).unwrap();
-        let started = Instant::now();
-        let mut coordinator_ticks = 0;
-        while started.elapsed() < Duration::from_millis(50) {
-            coordinator_ticks += 1;
-            thread::sleep(Duration::from_millis(5));
-        }
-        assert!(coordinator_ticks >= 5);
-        assert!(worker.events.try_recv().is_err());
+        // The worker cannot finish until we release it. Check both coordinator
+        // operations directly, independent of the host's timer granularity.
+        let (queue, _) = &*worker.commands.shared;
+        assert!(queue.try_lock().is_ok());
+        assert!(matches!(
+            worker.events.try_recv(),
+            Err(mpsc::TryRecvError::Empty)
+        ));
 
         release_tx.send(()).unwrap();
         match worker.events.recv_timeout(Duration::from_secs(1)).unwrap() {
