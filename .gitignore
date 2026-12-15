@@ -1,0 +1,12 @@
+/target/
+/artifacts/
+.DS_Store
+*.json
+!config.example.json
+!config.schema.json
+*.bak
+*.pre-*
+*.log*
+*.plist
+.env*
+run.lock

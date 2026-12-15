@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 2,
+  "nodeId": "mac",
+  "requireControl": true,
+  "network": {
+    "listenAddress": "0.0.0.0",
+    "listenPort": 45831,
+    "sharedKey": "REPLACE_WITH_OUTPUT_OF_LOGIFLOWLITE_KEYGEN",
+    "heartbeatIntervalMs": 500,
+    "peerTimeoutMs": 3000
+  },
+  "nodes": [
+    { "id": "mac", "host": "mac.local", "port": 45831, "priority": 20 },
+    { "id": "windows", "host": "windows.local", "port": 45831, "priority": 10 },
+    { "id": "third", "host": "third.local", "port": 45831, "priority": 0 }
+  ],
+  "devices": [
+    {
+      "logicalId": "mouse",
+      "kind": "mouse",
+      "name": "MX Master",
+      "hostCount": 3,
+      "enabled": true,
+      "bindings": {
+        "mac": {
+          "host": 0,
+          "productId": "C52B",
+          "deviceIndex": 1,
+          "featureIndex": 9,
+          "direct": false
+        },
+        "windows": {
+          "host": 1,
+          "productId": "C52B",
+          "deviceIndex": 1,
+          "featureIndex": 9,
+          "direct": false
+        }
+      }
+    }
+  ],
+  "routes": [
+    {
+      "from": { "node": "mac", "display": "virtual", "edge": "right", "range": [0.0, 1.0] },
+      "to": { "node": "windows", "display": "virtual", "edge": "left", "range": [0.0, 1.0] },
+      "reverseAlongEdge": false,
+      "priority": 0
+    },
+    {
+      "from": { "node": "windows", "display": "virtual", "edge": "left", "range": [0.0, 1.0] },
+      "to": { "node": "mac", "display": "virtual", "edge": "right", "range": [0.0, 1.0] },
+      "reverseAlongEdge": false,
+      "priority": 0
+    }
+  ],
+  "clipboard": {
+    "enabled": true,
+    "maxTransferMegabytes": 256
+  }
+}

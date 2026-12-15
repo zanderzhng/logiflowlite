@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/zanderzhng/logiflowlite/main/config.schema.json",
+  "title": "LogiFlowLite configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "nodeId", "network", "nodes", "clipboard"],
+  "properties": {
+    "schemaVersion": { "const": 2 },
+    "nodeId": { "type": "string", "minLength": 1 },
+    "requireControl": { "type": "boolean", "default": true },
+    "logPath": { "type": "string" },
+    "errorLogPath": { "type": "string" },
+    "network": { "$ref": "#/$defs/network" },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": { "$ref": "#/$defs/node" }
+    },
+    "devices": {
+      "type": "array",
+      "default": [],
+      "items": { "$ref": "#/$defs/device" }
+    },
+    "routes": {
+      "type": "array",
+      "default": [],
+      "items": { "$ref": "#/$defs/route" }
+    },
+    "clipboard": { "$ref": "#/$defs/clipboard" }
+  },
+  "$defs": {
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sharedKey"],
+      "properties": {
+        "listenAddress": { "type": "string", "default": "0.0.0.0" },
+        "listenPort": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 45831 },
+        "sharedKey": { "type": "string", "pattern": "^[A-Za-z0-9+/]{43}=$" },
+        "heartbeatIntervalMs": { "type": "integer", "minimum": 100, "maximum": 60000, "default": 500 },
+        "peerTimeoutMs": { "type": "integer", "minimum": 200, "maximum": 300000, "default": 3000 }
+      }
+    },
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "host"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "host": { "type": "string", "minLength": 1 },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 45831 },
+        "priority": { "type": "integer", "default": 0 }
+      }
+    },
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["host", "productId", "deviceIndex", "featureIndex", "direct"],
+      "properties": {
+        "host": { "type": "integer", "minimum": 0, "maximum": 254 },
+        "productId": { "type": "string", "pattern": "^(0x)?[0-9A-Fa-f]{1,4}$" },
+        "deviceIndex": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "featureIndex": { "type": "integer", "minimum": 1, "maximum": 255 },
+        "direct": { "type": "boolean" },
+        "receiverId": { "type": "string" }
+      }
+    },
+    "device": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["logicalId", "kind", "name", "hostCount"],
+      "properties": {
+        "logicalId": { "type": "string", "minLength": 1 },
+        "kind": { "enum": ["mouse", "keyboard", "other"] },
+        "name": { "type": "string" },
+        "hostCount": { "type": "integer", "minimum": 2, "maximum": 255 },
+        "enabled": { "type": "boolean", "default": true },
+        "bindings": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": { "$ref": "#/$defs/binding" }
+        }
+      }
+    },
+    "endpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["node", "edge"],
+      "properties": {
+        "node": { "type": "string", "minLength": 1 },
+        "display": { "const": "virtual", "default": "virtual" },
+        "edge": { "enum": ["left", "right", "top", "bottom"] },
+        "range": {
+          "type": "array",
+          "prefixItems": [
+            { "type": "number", "minimum": 0, "maximum": 1 },
+            { "type": "number", "minimum": 0, "maximum": 1 }
+          ],
+          "minItems": 2,
+          "maxItems": 2,
+          "default": [0, 1]
+        }
+      }
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to"],
+      "properties": {
+        "from": { "$ref": "#/$defs/endpoint" },
+        "to": { "$ref": "#/$defs/endpoint" },
+        "reverseAlongEdge": { "type": "boolean", "default": false },
+        "priority": { "type": "integer", "default": 0 }
+      }
+    },
+    "clipboard": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": false },
+        "maxTransferMegabytes": { "type": "integer", "minimum": 1, "maximum": 1024, "default": 256 },
+        "receivedFilesDirectory": { "type": "string" }
+      }
+    }
+  }
+}
