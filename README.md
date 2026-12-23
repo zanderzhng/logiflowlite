@@ -15,16 +15,16 @@ layouts.
 
 | Platform | Client files | Build and package |
 | --- | --- | --- |
-| macOS (Apple silicon) | `logiflowlite` and `logiflowlite-clipboard` | `./scripts/package-macos.sh` |
+| macOS (Apple silicon) | `logiflowlite` | `./scripts/package-macos.sh` |
 | Windows (x64) | `logiflowlite.exe` and `logiflowlite-agent.exe` | `.\scripts\package-windows.ps1` |
 
-Keep the two files for your platform together. Run commands from the installed
+Keep both Windows executables together. Run commands from the installed
 directory using `./logiflowlite` on macOS or `.\logiflowlite.exe` in PowerShell
 if the directory is outside your PATH. Start with [installation](#install-and-autostart)
 and [configuration](#configure). Grant Accessibility access on macOS for cursor movement.
 
 Both clients share the Rust core in `src/`. The Windows background agent lives
-in `src/bin/` and the AppKit clipboard helper lives in `native/macos/`.
+in `src/bin/` and the native macOS clipboard code lives in `native/macos/`.
 
 ## Device Compatibility
 
@@ -149,6 +149,7 @@ logiflowlite run
 logiflowlite switch <target-node>
 logiflowlite clipboard-listen
 logiflowlite clipboard-send <target-node>
+logiflowlite send-files <target-node>  (macOS only)
 logiflowlite clipboard-selftest
 logiflowlite autostart [--scope user|system] install|uninstall|start|stop|status
 ```
@@ -160,8 +161,8 @@ its bounds.
 
 ## Build And Test
 
-Current stable Rust and the native platform SDK are required. macOS packaging
-also compiles the AppKit clipboard helper.
+Current stable Rust and the native platform SDK are required. On macOS the build
+links AppKit clipboard support directly into the CLI.
 
 ```sh
 cargo fmt --check
@@ -175,9 +176,25 @@ cargo test --locked
 .\scripts\package-windows.ps1
 ```
 
-The macOS helper stays next to `logiflowlite`. Windows image clipboard support
+Windows image clipboard support
 uses native clipboard formats and DIBV5 conversion; it does not invoke .NET,
 WinForms, or System.Drawing.
+
+## macOS file access
+
+The client keeps native file URLs open while preparing a transfer. If macOS
+denies source access during a handoff, a separate invocation of the same CLI
+opens a file picker on the Mac. Check the destination shown there. Only the
+files or folders you select are sent. Cancel sends nothing. You can also run
+`logiflowlite send-files <target-node>` from a logged-in desktop session.
+If a private app attachment is inaccessible, export it to an ordinary folder
+first. Full Disk Access is optional and broadens what clipboard sharing can read.
+
+The macOS install and package scripts use the signing identifier
+`com.zanderzhng.logiflowlite`. Set `MACOS_SIGN_IDENTITY` to a valid signing
+identity for consistent signed builds. The default is ad-hoc signing, so
+updates can require you to grant privacy permissions again. The self-test
+uses a separate pasteboard and temporary files, leaving your clipboard intact.
 
 ## Security And Limits
 

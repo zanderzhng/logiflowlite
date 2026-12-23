@@ -31,30 +31,65 @@ static NSData *GetPng(NSPasteboard *pasteboard) {
                                 properties:@{}];
 }
 
-static NSArray<NSString *> *GetFiles(NSPasteboard *pasteboard) {
-    NSMutableArray<NSString *> *paths = [NSMutableArray array];
-    for (NSPasteboardItem *item in pasteboard.pasteboardItems) {
-        NSString *value = [item stringForType:NSPasteboardTypeFileURL];
-        if (!value) {
-            continue;
-        }
+static NSArray<NSURL *> *FileURLs(NSPasteboard *board) {
+    NSArray *urls = [board readObjectsForClasses:@[NSURL.class]
+        options:@{ NSPasteboardURLReadingFileURLsOnlyKey: @YES }];
+    if (urls.count) return urls;
 
-        NSURL *url = [NSURL URLWithString:value];
-        if (url.isFileURL && url.path) {
+    id paths = [board propertyListForType:@"NSFilenamesPboardType"];
+    NSMutableArray *legacy = [NSMutableArray array];
+    if ([paths isKindOfClass:NSArray.class]) {
+        for (id path in paths) {
+            if ([path isKindOfClass:NSString.class] && [path isAbsolutePath])
+                [legacy addObject:[NSURL fileURLWithPath:path]];
+        }
+    }
+    return legacy;
+}
+
+// Keep the original URLs alive in the process that opens the files.
+void *LFLFiles(const char *target, const char **json) {
+    @autoreleasepool {
+        NSArray<NSURL *> *urls;
+        if (target) {
+            if (!NSThread.isMainThread) return NULL;
+            [NSApplication sharedApplication];
+            [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+            if (@available(macOS 14.0, *)) [NSApp activate];
+            NSOpenPanel *panel = NSOpenPanel.openPanel;
+            panel.canChooseDirectories = YES;
+            panel.allowsMultipleSelection = YES;
+            panel.resolvesAliases = NO;
+            panel.message = [NSString stringWithFormat:
+                @"LogiFlowLite — Select files or folders to send to %s. Only your selection will be sent.", target];
+            panel.prompt = @"Send";
+            urls = [panel runModal] == NSModalResponseOK ? panel.URLs : @[];
+        } else {
+            urls = FileURLs(NSPasteboard.generalPasteboard);
+        }
+        NSMutableArray *paths = [NSMutableArray array];
+        NSMutableArray *scopes = [NSMutableArray array];
+        for (NSURL *url in urls) {
+            if (!url.isFileURL || !url.path.isAbsolutePath) return NULL;
             [paths addObject:url.path];
         }
-    }
-    NSPasteboardType legacyType = @"NSFilenamesPboardType";
-    id legacyPaths = [pasteboard propertyListForType:legacyType];
-    if ([legacyPaths isKindOfClass:[NSArray class]]) {
-        for (id value in legacyPaths) {
-            if ([value isKindOfClass:[NSString class]] &&
-                ![paths containsObject:value]) {
-                [paths addObject:value];
-            }
+        NSData *data = [NSJSONSerialization dataWithJSONObject:paths options:0 error:nil];
+        if (!data) return NULL;
+        NSMutableData *bytes = [data mutableCopy];
+        [bytes increaseLengthBy:1];
+        for (NSURL *url in urls) {
+            if ([url startAccessingSecurityScopedResource]) [scopes addObject:url];
         }
+        *json = bytes.bytes;
+        return (__bridge_retained void *)@[bytes, urls, scopes];
     }
-    return paths;
+}
+
+void LFLReleaseFiles(void *handle) {
+    @autoreleasepool {
+        NSArray *held = (__bridge_transfer NSArray *)handle;
+        for (NSURL *url in held[2]) [url stopAccessingSecurityScopedResource];
+    }
 }
 
 static BOOL SetFiles(NSPasteboard *pasteboard, NSString *jsonPath) {
@@ -66,24 +101,24 @@ static BOOL SetFiles(NSPasteboard *pasteboard, NSString *jsonPath) {
         return NO;
     }
 
+    NSMutableArray *urls = [NSMutableArray array];
     for (id value in paths) {
-        if (![value isKindOfClass:[NSString class]]) {
-            return NO;
-        }
+        if (![value isKindOfClass:NSString.class] || ![value isAbsolutePath]) return NO;
+        [urls addObject:[NSURL fileURLWithPath:value]];
     }
-
-    NSPasteboardType legacyType = @"NSFilenamesPboardType";
-    [pasteboard declareTypes:@[legacyType] owner:nil];
-    return [pasteboard setPropertyList:paths forType:legacyType];
+    if (!urls.count) return NO;
+    [pasteboard clearContents];
+    return [pasteboard writeObjects:urls];
 }
 
-static int SelfTest(NSString *pngPath, NSString *filePath) {
+static int SelfTest(NSString *filePath) {
     NSPasteboard *pasteboard = TargetPasteboard(YES);
     @try {
-        if (!SetPng(pasteboard, pngPath)) {
+        if (!SetPng(pasteboard, filePath)) {
             return 10;
         }
-        if (GetPng(pasteboard).length == 0) {
+        NSData *expected = [NSData dataWithContentsOfFile:filePath];
+        if (!expected.length || ![GetPng(pasteboard) isEqual:expected]) {
             return 12;
         }
 
@@ -97,57 +132,39 @@ static int SelfTest(NSString *pngPath, NSString *filePath) {
         [json writeToFile:jsonPath atomically:YES];
         BOOL set = SetFiles(pasteboard, jsonPath);
         [[NSFileManager defaultManager] removeItemAtPath:jsonPath error:nil];
-        NSArray<NSString *> *files = GetFiles(pasteboard);
+        NSArray<NSURL *> *files = FileURLs(pasteboard);
         if (!set || files.count != 1 ||
-            ![files[0] isEqualToString:filePath]) {
+            ![files[0].path isEqualToString:filePath]) {
             return 11;
         }
+        BOOL scoped = [files[0] startAccessingSecurityScopedResource];
+        NSData *actual = [NSData dataWithContentsOfURL:files[0]];
+        if (scoped) [files[0] stopAccessingSecurityScopedResource];
+        if (![actual isEqual:expected]) return 14;
+        [pasteboard declareTypes:@[@"NSFilenamesPboardType"] owner:nil];
+        [pasteboard setPropertyList:@[filePath] forType:@"NSFilenamesPboardType"];
+        if (![FileURLs(pasteboard).firstObject.path isEqualToString:filePath]) return 13;
         return 0;
     } @finally {
         [pasteboard releaseGlobally];
     }
 }
 
-int main(int argc, const char *argv[]) {
+int LFLClipboard(const char *operation, const char *file) {
     @autoreleasepool {
-        if (argc < 2) {
-            return 2;
-        }
-
-        NSString *command = [NSString stringWithUTF8String:argv[1]];
-        if ([command isEqualToString:@"files-get"] && argc == 3) {
-            NSData *json = [NSJSONSerialization
-                dataWithJSONObject:GetFiles(TargetPasteboard(NO))
-                options:0
-                error:nil];
-            return [json writeToFile:
-                [NSString stringWithUTF8String:argv[2]]
-                atomically:YES] ? 0 : 1;
-        }
-        if ([command isEqualToString:@"files-set"] && argc == 3) {
-            return SetFiles(
-                TargetPasteboard(NO),
-                [NSString stringWithUTF8String:argv[2]]) ? 0 : 1;
-        }
-        if ([command isEqualToString:@"png-get"] && argc == 3) {
+        NSString *command = [NSString stringWithUTF8String:operation];
+        NSString *path = [NSString stringWithUTF8String:file];
+        if ([command isEqualToString:@"files-set"])
+            return SetFiles(TargetPasteboard(NO), path) ? 0 : 1;
+        if ([command isEqualToString:@"png-get"]) {
             NSData *png = GetPng(TargetPasteboard(NO));
-            if (!png) {
-                return 3;
-            }
-            return [png writeToFile:
-                [NSString stringWithUTF8String:argv[2]]
-                atomically:YES] ? 0 : 1;
+            if (!png) return 3;
+            return [png writeToFile:path atomically:YES] ? 0 : 1;
         }
-        if ([command isEqualToString:@"png-set"] && argc == 3) {
-            return SetPng(
-                TargetPasteboard(NO),
-                [NSString stringWithUTF8String:argv[2]]) ? 0 : 1;
-        }
-        if ([command isEqualToString:@"selftest"] && argc == 4) {
-            return SelfTest(
-                [NSString stringWithUTF8String:argv[2]],
-                [NSString stringWithUTF8String:argv[3]]);
-        }
+        if ([command isEqualToString:@"png-set"])
+            return SetPng(TargetPasteboard(NO), path) ? 0 : 1;
+        if ([command isEqualToString:@"selftest"])
+            return SelfTest(path);
         return 2;
     }
 }

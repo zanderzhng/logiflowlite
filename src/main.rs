@@ -74,6 +74,11 @@ enum Command {
     ClipboardSend {
         target_node: String,
     },
+    #[cfg(target_os = "macos")]
+    /// Select files in the macOS file picker and send only the confirmed selection.
+    SendFiles {
+        target_node: String,
+    },
     ClipboardSelftest,
     Autostart {
         #[arg(long, value_enum, default_value_t = AutostartScope::User)]
@@ -429,6 +434,11 @@ fn execute(cli: Cli) -> Result<()> {
             let cfg = load_with_logging(&config_path)?;
             ClipboardBridge::new(&cfg)?.send_current_to(&target_node)?;
         }
+        #[cfg(target_os = "macos")]
+        Command::SendFiles { target_node } => {
+            let cfg = load_with_logging(&config_path)?;
+            ClipboardBridge::new(&cfg)?.send_selected_to(&target_node)?;
+        }
         Command::ClipboardSelftest => clipboard_selftest()?,
         Command::Autostart { scope, action } => {
             let action = match action {
@@ -732,7 +742,11 @@ fn run(path: &Path) -> Result<()> {
                         ) && let Some(route) = route
                         {
                             if cfg.clipboard.enabled {
-                                send_clipboard_async(bridge.clone(), route.target_node.clone());
+                                send_clipboard_async(
+                                    bridge.clone(),
+                                    route.target_node.clone(),
+                                    path,
+                                );
                             }
                             let message = state.claim(
                                 &route.target_node,
@@ -803,10 +817,31 @@ fn run(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn send_clipboard_async(bridge: ClipboardBridge, target: String) {
+fn send_clipboard_async(bridge: ClipboardBridge, target: String, _config: &Path) {
+    #[cfg(target_os = "macos")]
+    let config = _config.to_owned();
     thread::spawn(move || {
         if let Err(error) = bridge.send_current_to(&target) {
             logiflowlite::logging::error(format!("clipboard send to {target} failed: {error:#}"));
+            #[cfg(target_os = "macos")]
+            if error.is::<logiflowlite::clipboard::FileAccessDenied>() {
+                // A separate main thread can run AppKit without blocking device switching.
+                static PICKER: Mutex<()> = Mutex::new(());
+                let Ok(_guard) = PICKER.try_lock() else {
+                    return;
+                };
+                let result = std::env::current_exe().and_then(|exe| {
+                    std::process::Command::new(exe)
+                        .arg("--config")
+                        .arg(config)
+                        .arg("send-files")
+                        .arg(target)
+                        .status()
+                });
+                if !matches!(result, Ok(status) if status.success()) {
+                    logiflowlite::logging::error(format!("file picker failed: {result:?}"));
+                }
+            }
         }
     });
 }
@@ -1131,6 +1166,8 @@ fn list_displays() -> Result<()> {
 }
 
 fn clipboard_selftest() -> Result<()> {
+    #[cfg(target_os = "macos")]
+    logiflowlite::clipboard::selftest()?;
     let root = tempfile::tempdir()?;
     let source = root.path().join("source");
     fs::create_dir_all(source.join("empty"))?;

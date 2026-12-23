@@ -58,21 +58,6 @@ mod macos {
         flags & (1 << 18) != 0
     }
 
-    #[cfg(test)]
-    mod tests {
-        use super::control_from_event_flags;
-
-        #[test]
-        fn control_uses_session_event_modifier_flag() {
-            // Captured failure: key-state polling was false at x=0 while
-            // the session event's Control flag was set.
-            assert!(control_from_event_flags(1 << 18));
-            assert!(control_from_event_flags((1 << 18) | (1 << 17)));
-            assert!(!control_from_event_flags(0));
-            assert!(!control_from_event_flags((1 << 17) | (1 << 20)));
-        }
-    }
-
     pub struct MacCursor;
     impl Cursor for MacCursor {
         fn sample(&self) -> Result<CursorSample> {
@@ -149,6 +134,21 @@ mod macos {
             bottom = bottom.max(rect.origin.y + rect.size.height);
         }
         Ok((left, right, top, bottom))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::control_from_event_flags;
+
+        #[test]
+        fn control_uses_session_event_modifier_flag() {
+            // Captured failure: key-state polling was false at x=0 while
+            // the session event's Control flag was set.
+            assert!(control_from_event_flags(1 << 18));
+            assert!(control_from_event_flags((1 << 18) | (1 << 17)));
+            assert!(!control_from_event_flags(0));
+            assert!(!control_from_event_flags((1 << 17) | (1 << 20)));
+        }
     }
 }
 

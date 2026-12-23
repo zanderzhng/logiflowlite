@@ -1,6 +1,6 @@
 [package]
 name = "logiflowlite"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 license = "MIT"
 description = "A lightweight Logitech Flow-compatible device and clipboard switcher"
@@ -43,3 +43,6 @@ windows-sys = { version = "0.61", features = [
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
+
+[target.'cfg(target_os = "macos")'.build-dependencies]
+cc = "1"

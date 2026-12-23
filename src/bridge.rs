@@ -188,8 +188,29 @@ impl ClipboardBridge {
         let Some(content) = clipboard::read(self.max_content as u64)? else {
             return Ok(false);
         };
+        self.send_content(target, content)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn send_selected_to(&self, target: &str) -> Result<bool> {
+        if !self.clipboard.enabled
+            || !self
+                .nodes
+                .iter()
+                .any(|n| n.id == target && target != self.node_id)
+        {
+            bail!("clipboard disabled or invalid destination");
+        }
+        let Some(content) = clipboard::choose_files(target, self.max_content as u64)? else {
+            return Ok(false);
+        };
+        self.send_content(target, content)
+    }
+
+    fn send_content(&self, target: &str, content: ClipboardContent) -> Result<bool> {
         let frame = self.encode_clipboard(&content)?;
-        self.send_frame(target, &frame, Duration::from_secs(10))?;
+        self.send_frame(target, &frame, Duration::from_secs(10))
+            .context("clipboard network send failed")?;
         logging::info(format!(
             "clipboard {} sent to {target} ({} bytes)",
             content.kind_name().to_lowercase(),
@@ -538,6 +559,33 @@ mod tests {
                 received_files_directory: None,
             },
         }
+    }
+
+    #[test]
+    fn file_transfer_over_loopback_preserves_contents() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("测试 document.txt");
+        std::fs::write(&file, "example").unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut cfg = config();
+        cfg.nodes[1].host = "127.0.0.1".into();
+        cfg.nodes[1].port = listener.local_addr().unwrap().port();
+        let sender = ClipboardBridge::new(&cfg).unwrap();
+        cfg.node_id = "b".into();
+        let receiver = ClipboardBridge::new(&cfg).unwrap();
+        let content = ClipboardContent {
+            kind: ClipboardContentType::Files,
+            name: "测试 document.txt".into(),
+            data: crate::archive::create(&[file], 1024).unwrap(),
+        };
+        sender.send_content("b", content).unwrap();
+        receiver
+            .receive(listener.accept().unwrap().0, None)
+            .unwrap();
+        let received = receiver.pending_clipboard.lock().unwrap().take().unwrap();
+        assert_eq!(received.content.kind, ClipboardContentType::Files);
+        let paths = crate::archive::extract(&received.content.data, dir.path(), 1024).unwrap();
+        assert_eq!(std::fs::read_to_string(&paths[0]).unwrap(), "example");
     }
 
     #[test]

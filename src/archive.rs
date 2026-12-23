@@ -17,10 +17,10 @@ pub fn create(paths: &[PathBuf], max_bytes: u64) -> Result<Vec<u8>> {
     let mut total = 0u64;
     let mut entries = 0usize;
     for value in paths {
+        reject_link(value)?;
         let path = value
             .canonicalize()
-            .with_context(|| format!("clipboard path does not exist: {}", value.display()))?;
-        reject_link(&path)?;
+            .context("cannot resolve clipboard file")?;
         let requested = path.file_name().and_then(|n| n.to_str()).unwrap_or("item");
         let root = unique_name(requested, &mut names);
         add_path(&mut zip, &path, &root, &mut total, &mut entries, max_bytes)?;
@@ -49,7 +49,7 @@ fn add_path<W: Write + std::io::Seek>(
     if metadata.is_dir() {
         zip.add_directory(format!("{}/", zip_name(name)), SimpleFileOptions::default())?;
         *entries += 1;
-        for child in fs::read_dir(path)? {
+        for child in fs::read_dir(path).context("cannot list clipboard folder")? {
             let child = child?.path();
             let child_name = format!("{}/{}", name, child.file_name().unwrap().to_string_lossy());
             add_path(zip, &child, &child_name, total, entries, max_bytes)?;
@@ -65,7 +65,7 @@ fn add_path<W: Write + std::io::Seek>(
             zip_name(name),
             SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated),
         )?;
-        let mut input = File::open(path)?;
+        let mut input = File::open(path).context("cannot open clipboard file")?;
         std::io::copy(&mut input, zip)?;
         *entries += 1;
     } else {
@@ -163,7 +163,7 @@ fn ensure_no_links(root: &Path, path: &Path) -> Result<()> {
 
 fn reject_link(path: &Path) -> Result<()> {
     if fs::symlink_metadata(path)?.file_type().is_symlink() {
-        bail!("clipboard links are not supported: {}", path.display());
+        bail!("clipboard links are not supported");
     }
     Ok(())
 }
@@ -215,6 +215,21 @@ mod tests {
         );
         assert!(roots[0].join("empty").is_dir());
     }
+    #[cfg(unix)]
+    #[test]
+    fn rejects_top_level_symlink_before_resolution() {
+        let temp = tempfile::tempdir().unwrap();
+        let link = temp.path().join("link");
+        fs::write(temp.path().join("source"), "private").unwrap();
+        std::os::unix::fs::symlink("source", &link).unwrap();
+        assert!(
+            create(&[link], 1000)
+                .unwrap_err()
+                .to_string()
+                .contains("links")
+        );
+    }
+
     #[test]
     fn rejects_traversal() {
         let mut bytes = Cursor::new(Vec::new());
