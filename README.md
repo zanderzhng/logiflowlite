@@ -100,7 +100,32 @@ a non-default file.
 
 ## Install And Autostart
 
-Build and copy the binary with the platform script:
+### Homebrew on Apple silicon
+
+Install the single executable from this repository's tap.
+
+```sh
+brew tap zanderzhng/logiflowlite https://github.com/zanderzhng/logiflowlite.git
+brew install zanderzhng/logiflowlite/logiflowlite
+```
+
+For a new installation, [configure the client](#configure) first. When migrating
+from a manual user installation, run `logiflowlite autostart uninstall` once to
+remove the old LaunchAgent. This preserves your configuration.
+
+```sh
+logiflowlite validate
+brew services start logiflowlite
+brew services info logiflowlite
+```
+
+Run the service as the logged-in user without sudo so it can access the clipboard.
+Use only one startup method. After upgrading, use `brew services restart logiflowlite`.
+Stop it with `brew services stop logiflowlite`.
+
+### Manual installation
+
+Build and copy the binary with the platform script.
 
 ```sh
 cargo build --release --locked
